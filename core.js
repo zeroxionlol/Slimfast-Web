@@ -223,7 +223,7 @@
     return { ok: true, name: String(r.name || "Mahlzeit").slice(0, 60), items, min, max, pieces: Math.max(1, Math.round(num(r.stueck, 50))), tip: String(r.hinweis || "").slice(0, 200) };
   }
 
-  function emptyState() { return { v: 1, goal: GOAL.def, unit: "points", budget: null, extra: 0, profile: null, known: KNOWN.map(k => ({ ...k })), meals: [], weights: [], draft: null }; }
+  function emptyState() { return { v: 1, goal: GOAL.def, unit: "points", budget: null, extra: 0, profile: null, steps: {}, stepGoal: STEPS.def, known: KNOWN.map(k => ({ ...k })), meals: [], weights: [], draft: null }; }
   function restore(json) {
     if (!json) return emptyState();
     const s = JSON.parse(json);
@@ -241,6 +241,26 @@
     const avg = k => l.length ? Math.round(l.reduce((a, d) => a + d[k], 0) / l.length) : 0;
     return { days, avg: avg("eaten"), avgPoints: avg("points"), logged: l.length };
   }
+  // ---------- Schritte ----------
+  const STEPS = { def: 8000, min: 1000, max: 30000 };
+  function parseStepGoal(v) {
+    const n = Math.round(num(v, 999999) / 100) * 100;
+    return n ? Math.min(Math.max(n, STEPS.min), STEPS.max) : STEPS.def;
+  }
+  /** Übernimmt gelesene Tageswerte. Ältere Tage bleiben erhalten, auch wenn Health Connect sie nicht mehr herausgibt. */
+  function mergeSteps(state, days, todayKey) {
+    const old = JSON.stringify(state.steps);
+    const next = Object.assign({ [todayKey]: 0 }, state.steps);
+    for (const [k, v] of Object.entries(days || {})) if (/^\d{4}-\d\d-\d\d$/.test(k)) next[k] = Math.round(num(v, 200000));
+    state.steps = next;
+    return JSON.stringify(next) !== old;
+  }
+  function weekSteps(state, endKey) {
+    const days = [];
+    for (let i = 6; i >= 0; i--) { const key = addDays(endKey, -i), n = state.steps[key]; days.push({ key, steps: n || 0, logged: n != null }); }
+    const l = days.filter(d => d.logged);
+    return { days, avg: l.length ? Math.round(l.reduce((a, d) => a + d.steps, 0) / l.length) : 0, logged: l.length };
+  }
   function setWeight(state, key, kg) {
     const v = Math.round(num(kg, 400) * 10) / 10;
     if (v < 30) return false;
@@ -248,6 +268,6 @@
     return true;
   }
 
-  const api = { GOAL, MODELS, dayKey, parseDay, addDays, num, restKcal, minGoal, parseProfile, suggest, clampGoal, factor, parseCount, stepCount, itemPoints, rough, pointsFor, budget, minBudget, parseBudget, parseExtra, extraLeft, parsePoints, KNOWN, totals, day, setGrams, setKcal, buildRequest, parseResponse, emptyState, restore, week, setWeight };
+  const api = { GOAL, MODELS, dayKey, parseDay, addDays, num, restKcal, minGoal, parseProfile, suggest, clampGoal, factor, parseCount, stepCount, itemPoints, rough, pointsFor, budget, minBudget, parseBudget, parseExtra, extraLeft, parsePoints, KNOWN, totals, day, setGrams, setKcal, buildRequest, parseResponse, emptyState, restore, week, parseStepGoal, mergeSteps, weekSteps, setWeight };
   if (typeof module !== "undefined") module.exports = api; else root.Core = api;
 })(this);

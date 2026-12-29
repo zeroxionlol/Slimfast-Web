@@ -52,6 +52,7 @@
     plate: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
     chart: "M5 20v-7M12 20V5M19 20v-10",
     gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM9 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z",
+    step: "M5 17c0-4 1-5 1-8 0-2 1-4 2.500-4S11 7 11 9c0 3-1 4-1 6v2zM5 20h5M14 13c0-2-1-3-1-6 0-2 1-4 2.500-4S18 5 18 7c0 3 1 4 1 8h-5zM14 18h5",
     trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"
   };
   const icon = n => s("svg", { class: "i", viewBox: "0 0 24 24", "aria-hidden": "true" }, s("path", { d: ICONS[n] }));
@@ -125,10 +126,34 @@
         !state.profile && !state.meals.length && h("button", { class: "notice go", onclick: () => go("settings") }, icon("gear"), h("span", {}, "Stimm das Tagesziel auf dich ab: Alter, Größe und Gewicht eingeben")),
         !N.hasKey() && h("button", { class: "notice", onclick: goKey }, icon("cam"), h("span", {}, "Für die Fotoerkennung fehlt noch dein Gemini-Schlüssel. Jetzt einrichten")),
         h("div", { class: "cols" },
-          h("section", {}, plate(d), h("p", { class: "facts" }, pts() && [h("b", {}, nf(d.points)), ` von ${nf(goalNow())} Punkten verbraucht`, h("br"), state.extra > 0 && ["Wochenextra: noch ", h("b", {}, nf(Math.max(0, C.extraLeft(state, shown)))), ` von ${state.extra}`, h("br")]].flat(), h("b", {}, nf(d.eaten)), ` von ${nf(state.goal)} kcal${pts() ? "" : " gegessen"}`, pts() ? ", " : h("br"), h("b", {}, nf(d.protein) + " g"), " Eiweiß")),
+          h("section", {}, plate(d), h("p", { class: "facts" }, pts() && [h("b", {}, nf(d.points)), ` von ${nf(goalNow())} Punkten verbraucht`, h("br"), state.extra > 0 && ["Wochenextra: noch ", h("b", {}, nf(Math.max(0, C.extraLeft(state, shown)))), ` von ${state.extra}`, h("br")]].flat(), h("b", {}, nf(d.eaten)), ` von ${nf(state.goal)} kcal${pts() ? "" : " gegessen"}`, pts() ? ", " : h("br"), h("b", {}, nf(d.protein) + " g"), " Eiweiß"), stepsRow()),
           list)]
     };
   }
+  // ---------- Schritte (Android, aus Health Connect) ----------
+  const stepsState = () => N.stepsState ? N.stepsState() : "none";
+  function stepsRow() {
+    const st = stepsState(), n = state.steps[shown];
+    if (st === "none" || state.stepsOff) return null;
+    if (st === "ask") return shown === today() && h("div", { class: "steps ask" }, h("button", { class: "link", onclick: () => N.askSteps() }, icon("step"), "Schritte anzeigen"),
+      iconBtn("x", "Schritte ausblenden", () => { state.stepsOff = true; save(); render(); toast("Du findest die Schritte in den Einstellungen."); }));
+    if (n == null) return null;
+    return h("div", { class: "steps" }, icon("step"), h("div", {},
+      h("div", {}, h("b", {}, nf(n)), ` von ${nf(state.stepGoal)} Schritten`),
+      h("div", { class: "track2", "aria-hidden": "true" }, h("i", { style: `width:${Math.min(100, n / state.stepGoal * 100)}%` }))));
+  }
+  function refreshSteps() { if (stepsState() === "ok" && !state.stepsOff) N.readSteps(); }
+  window.onSteps = days => {
+    if (!days || !C.mergeSteps(state, days, today())) return;
+    save();
+    // Nicht neu zeichnen, solange jemand tippt oder eine Mahlzeit offen ist.
+    if (!draft && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) render();
+  };
+  window.onStepsPermission = ok => {
+    if (ok) { state.stepsOff = false; save(); refreshSteps(); if (!draft) render(); toast("Schritte sind verbunden."); }
+    else toast("Ohne Freigabe kann Slimfast keine Schritte lesen.", "Health Connect", () => N.openHealth());
+  };
+
   function thumb(m) {
     if (!m.photo) return h("span", { class: "thumb" }, icon("plate"));
     const img = h("img", { class: "thumb", src: photoUrl(m.photo), alt: "" });
@@ -348,14 +373,22 @@
   function historyView() {
     const end = weekEnd || today(), w = C.week(state, end), of = d => pts() ? d.points : d.eaten, aim = goalNow(), max = Math.max(aim * 1.15, ...w.days.map(of));
     const range = `${C.parseDay(w.days[0].key).toLocaleDateString("de-DE", { day: "numeric", month: "short" })} bis ${C.parseDay(end).toLocaleDateString("de-DE", { day: "numeric", month: "short" })}`;
-    const bars = h("div", { class: "bars" }, w.days.map(d => h("button", {
-      "aria-label": `${dayName(d.key, true)}: ${d.logged ? amount(of(d)) : "nichts eingetragen"}`,
+    const weekBars = (days, of, aim, max, look, words) => {
+    const bars = h("div", { class: "bars" }, days.map(d => h("button", {
+      "aria-label": `${dayName(d.key, true)}: ${words(d)}`,
       onclick: () => { shown = d.key; go("today"); }
     }, h("span", { class: "track" }, d.logged && h("span", { class: "val" }, nf(of(d))),
-      h("span", { class: "bar" + (!d.logged ? " no" : of(d) > aim ? " hi" : ""), style: `height:${of(d) / max * 87}%` })),
+      h("span", { class: "bar" + (d.logged ? look(d) : " no"), style: `height:${of(d) / max * 87}%` })),
       C.parseDay(d.key).toLocaleDateString("de-DE", { weekday: "short" }))));
     // Beschriftung unten ist 27 px hoch, der Rest der 190 px gehört den Balken.
     bars.append(h("div", { class: "goal", style: `bottom:${27 + 163 * .87 * aim / max}px` }));
+    return bars;
+    };
+    const bars = weekBars(w.days, of, aim, max, d => of(d) > aim ? " hi" : "", d => d.logged ? amount(of(d)) : "nichts eingetragen");
+    const ws7 = C.weekSteps(state, end), showSteps = stepsState() === "ok" && !state.stepsOff;
+    const stepsCard = showSteps && h("section", { class: "card" }, h("h2", {}, ws7.logged ? `Im Schnitt ${nf(ws7.avg)} Schritte` : "Schritte"),
+      h("p", { class: "soft small" }, ws7.logged ? `Grün heißt: ${nf(state.stepGoal)} Schritte geschafft.` : "Für diese Woche liegen keine Schritte vor."),
+      weekBars(ws7.days, d => d.steps, state.stepGoal, Math.max(state.stepGoal * 1.15, ...ws7.days.map(d => d.steps)), d => d.steps >= state.stepGoal ? "" : " walk", d => d.logged ? nf(d.steps) + " Schritte" : "keine Daten"));
     const kg = h("input", { inputmode: "decimal", id: "kg", placeholder: "z. B. 93,0" });
     const ws = state.weights, last = ws[ws.length - 1], first = ws[0];
     const setKg = () => {
@@ -373,7 +406,8 @@
           h("p", { class: "soft small" }, ws.length > 1 ? `${kgf(Math.abs(last.kg - first.kg))} kg ${last.kg <= first.kg ? "weniger" : "mehr"} als am ${dayDate(first.day)}. Schwankungen von ein bis zwei Kilo sind normal.` : "Am besten morgens wiegen, immer unter gleichen Bedingungen."),
           ws.length > 1 && weightChart(ws),
           h("div", { class: "row", style: "margin-top:16px" }, h("div", {}, h("label", { for: "kg" }, "Heutiges Gewicht in kg"), kg), h("button", { class: "main", onclick: setKg }, "Speichern")),
-          last && h("button", { class: "link small", onclick: () => { const x = ws.pop(); save(); render(); toast("Letzter Eintrag gelöscht.", "Rückgängig", () => { state.weights.push(x); save(); render(); }); } }, `Eintrag vom ${dayDate(last.day)} löschen`)))
+          last && h("button", { class: "link small", onclick: () => { const x = ws.pop(); save(); render(); toast("Letzter Eintrag gelöscht.", "Rückgängig", () => { state.weights.push(x); save(); render(); }); } }, `Eintrag vom ${dayDate(last.day)} löschen`)),
+        stepsCard)
     };
   }
   function weightChart(all) {
@@ -433,6 +467,15 @@
         toast("Wert entfernt.", "Rückgängig", () => { state.known.splice(i, 0, k); save(); render(); });
       }));
     };
+    const st = stepsState(), sg = h("input", { inputmode: "numeric", id: "stepgoal", value: state.stepGoal });
+    const setSteps = () => { state.stepGoal = C.parseStepGoal(sg.value); save(); render(); toast(`Schrittziel: ${nf(state.stepGoal)} am Tag`); };
+    const connected = st === "ok" && !state.stepsOff;
+    const stepsSettings = st !== "none" && h("section", { class: "card", id: "stepcard" }, h("h2", {}, "Schritte"),
+      h("p", { class: "soft small", style: "margin:4px 0 12px" }, "Slimfast liest nur die Anzahl deiner Schritte aus Health Connect und zeigt sie an. Sie bleiben auf diesem Gerät und ändern dein Kalorien- oder Punkteziel nicht."),
+      connected ? [h("div", { class: "row" }, h("div", {}, h("label", { for: "stepgoal" }, "Schritte pro Tag"), sg), h("button", { class: "main", onclick: setSteps }, "Speichern")),
+        h("p", { class: "soft small", style: "margin-top:12px" }, "Mit einer Uhr: In Samsung Health muss das Teilen mit Health Connect eingeschaltet sein."),
+        h("div", { class: "two" }, h("button", { class: "ghost", onclick: () => N.openHealth() }, "Health Connect"), h("button", { class: "ghost", onclick: () => { state.stepsOff = true; save(); render(); toast("Schritte ausgeblendet."); } }, "Ausblenden"))]
+        : h("button", { class: "ghost", style: "width:100%", onclick: () => { if (st === "ok") window.onStepsPermission(true); else N.askSteps(); } }, icon("step"), "Schritte anzeigen"));
     const has = N.hasKey();
     const key = h("input", { id: "key", type: "password", autocomplete: "off", placeholder: has ? "Neuen Schlüssel einfügen" : "Schlüssel hier einfügen" });
     const btn = h("button", { class: "main", onclick: testKey }, has ? "Prüfen" : "Speichern");
@@ -466,13 +509,13 @@
           h("p", { class: "soft small", style: "margin:4px 0 10px" }, "Diese Werte gehen vor. Alles andere rechnet die App aus Kalorien, Zucker, gesättigtem Fett und Eiweiß. Gemüse und Obst haben 0 Punkte."),
           state.known.map(knownRow),
           h("button", { class: "link", onclick: () => { state.known.push({ name: "", points: 0 }); save(); render(); const f = document.querySelectorAll(".known"); f[f.length - 1].querySelector("input").focus(); } }, "+ Lebensmittel hinzufügen"))),
-        h("section", { class: "card", id: "keycard" }, h("h2", {}, "Fotoerkennung mit Gemini"),
+        h("div", {}, stepsSettings, h("section", { class: "card", id: "keycard" }, h("h2", {}, "Fotoerkennung mit Gemini"),
           h("p", { class: "soft small", style: "margin:4px 0 10px" }, has ? N.web ? "Ein Schlüssel ist in dieser App auf deinem Gerät gespeichert." : "Ein Schlüssel ist auf diesem Gerät verschlüsselt gespeichert." : "Einmal einrichten, dann schätzt Google Gemini deine Fotos."),
           !has && h("ol", {}, h("li", {}, "aistudio.google.com/apikey öffnen und mit Google anmelden."), h("li", {}, "Auf „Create API key“ tippen und den Schlüssel kopieren."), h("li", {}, "Hier einfügen und speichern.")),
           h("button", { class: "ghost", style: "width:100%;margin:10px 0 14px", onclick: () => N.openKeyPage() }, "Schlüssel bei Google holen"),
           h("div", { class: "row" }, h("div", {}, h("label", { for: "key" }, "API-Schlüssel"), key), btn),
           has && h("button", { class: "link small", onclick: () => { N.clearKey(); render(); toast("Schlüssel entfernt."); } }, "Schlüssel entfernen"),
-          h("p", { class: "soft small", style: "margin-top:12px" }, "Zum Schätzen gehen Foto und Beschreibung an Google. Im kostenlosen Tarif darf Google sie zur Verbesserung seiner Produkte nutzen. Tagebuch und Gewicht bleiben auf diesem Gerät.")))
+          h("p", { class: "soft small", style: "margin-top:12px" }, "Zum Schätzen gehen Foto und Beschreibung an Google. Im kostenlosen Tarif darf Google sie zur Verbesserung seiner Produkte nutzen. Tagebuch und Gewicht bleiben auf diesem Gerät."))))
     };
   }
 
@@ -484,11 +527,14 @@
   };
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { if (draft) keepDraft(); return; }
+    refreshSteps();
     // Über Mitternacht offen geblieben: auf den neuen Tag springen.
     if (lastToday !== today()) { if (shown === lastToday) shown = today(); lastToday = today(); if (!draft) render(); }
   });
   N.keepPhotos(JSON.stringify(state.meals.map(m => m.photo).concat(state.draft ? state.draft.photo : "").filter(Boolean)));
   render();
+  refreshSteps();
+  if (location.hash === "#schritte") { go("settings"); const c = $("stepcard"); if (c) c.scrollIntoView(); }
   if (state.draft) { const d = state.draft; d.busy = false; if (d.photo && !d.items.length && !d.error) d.error = "server"; openDraft(d); }
   window.onPhoto();
 })();

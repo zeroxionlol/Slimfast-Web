@@ -1,6 +1,6 @@
 /* Macht die App ohne Netz startbar und liefert gespeicherte Essensfotos aus. */
 "use strict";
-const SHELL = "slimfast-app-b0f8ba57f27e", PHOTOS = "slimfast-fotos";
+const SHELL = "slimfast-app-85cf6b548c7f", PHOTOS = "slimfast-fotos";
 const FILES = ["./", "app.css", "web.css", "core.js", "bridge.js", "app.js", "manifest.webmanifest", "fonts/bricolage.woff2", "fonts/figtree.woff2", "icon-180.png", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
