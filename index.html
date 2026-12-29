@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Slimfast">
+<meta name="theme-color" content="#E8EDEE" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#111917" media="(prefers-color-scheme:dark)">
+<title>Slimfast</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="web.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="sheet" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<template id="install">
+  <main class="install">
+    <img src="icon-180.png" alt="" width="88" height="88">
+    <h1>Slimfast auf den Home-Bildschirm legen</h1>
+    <p class="soft">So läuft es wie eine normale App, und dein Tagebuch bleibt gespeichert.</p>
+    <ol>
+      <li>Tippe in Safari auf <b>Teilen</b>
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>. Falls du es nicht siehst, zuerst auf die drei Punkte.</li>
+      <li>Wähle <b>Zum Home-Bildschirm</b>. Ist dort „Als Web-App öffnen“ zu sehen, lass es eingeschaltet.</li>
+      <li>Tippe auf <b>Hinzufügen</b> und öffne Slimfast über das neue Symbol.</li>
+    </ol>
+    <p class="soft small">Richte Profil und Schlüssel erst dort ein. Was du hier in Safari einträgst, kommt in der App nicht an.</p>
+    <button class="link" id="trotzdem">Nur kurz im Browser ansehen</button>
+  </main>
+</template>
+<script src="core.js"></script>
+<script src="bridge.js"></script>
+</body>
+</html>
