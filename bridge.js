@@ -71,7 +71,7 @@
     const key = get(KEY);
     if (!key) return [-1, ""];
     if (!/^[a-z0-9.-]+$/.test(model)) return [0, "model"];
-    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 60000);
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 30000);
     try {
       if (valid(photo)) {
         const b = await read(photo);
@@ -83,7 +83,7 @@
         body: json, signal: stop.signal, referrerPolicy: "no-referrer"
       });
       return [r.status, await r.text()];
-    } catch (e) { return [0, String(e && e.message)]; }
+    } catch (e) { return [stop.signal.aborted ? -2 : 0, String(e && e.message)]; }
     finally { clearTimeout(timer); }
   }
 

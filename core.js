@@ -3,7 +3,8 @@
   "use strict";
   const GOAL = { def: 2200, min: 1500, max: 4000 };
   // Reihenfolge der Modelle: Ist eins überlastet, verbraucht oder abgeschaltet, kommt das nächste dran.
-  const MODELS = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"];
+  // Flash-Lite zuerst: antwortet meist in Sekunden. Gemini 3.8 Flash ist im Gratis-Tarif oft überlastet und bleibt darum draußen.
+  const MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"];
   const pad = n => String(n).padStart(2, "0");
 
   function dayKey(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
@@ -194,16 +195,48 @@
     return k && n > 0 ? { fixed: Math.round(k.points * n * 10) / 10, own: k.name } : {};
   }
 
+  /**
+   * Fragt die Modelle zeitversetzt: Antwortet eins nicht nach "step" ms, läuft das nächste parallel mit. Die erste
+   * brauchbare Antwort gewinnt. Fehler wie Überlastung oder Verbindungsabbruch lösen sofort den nächsten Versuch aus.
+   */
+  function race(run, models, opt) {
+    const o = Object.assign({ step: 7000, limit: 40000, pause: 600, onSlow: null }, opt);
+    return new Promise(resolve => {
+      let next = 0, open = 0, done = false, timer = null;
+      const errors = [];
+      const finish = r => { if (done) return; done = true; clearTimeout(timer); clearTimeout(end); resolve(r); };
+      const fail = () => finish({ error: ["quota", "timeout", "server", "network"].find(e => errors.includes(e)) || "server" });
+      const end = setTimeout(() => finish({ error: "timeout" }), o.limit);
+      const launch = () => {
+        if (done || next >= models.length) return;
+        const m = models[next++];
+        open++;
+        clearTimeout(timer);
+        timer = setTimeout(() => { if (done) return; if (o.onSlow) o.onSlow(); launch(); }, o.step);
+        run(m).then(r => {
+          open--;
+          if (done) return;
+          if (!r.retry) return finish(r);
+          errors.push(r.error);
+          if (next < models.length) { clearTimeout(timer); timer = setTimeout(launch, r.error === "network" ? o.pause : 0); }
+          else if (!open) fail();
+        });
+      };
+      launch();
+    });
+  }
+
   /** Ergebnis: {ok:true,…} oder {error, retry}. retry heißt: nächstes Modell versuchen. */
   function parseResponse(status, body, known) {
     if (status === -1) return { error: "no_key" };
-    if (status === 0) return { error: "network" };
+    if (status === -2) return { error: "timeout", retry: true };
+    if (status === 0) return { error: "network", retry: true };
     let j = null;
     try { j = JSON.parse(body); } catch (e) { /* unten behandelt */ }
     if (status !== 200) {
       if (status === 401 || status === 403 || (status === 400 && /API[_ ]key/i.test(body))) return { error: "bad_key" };
       if (status === 429) return { error: "quota", retry: true };
-      return { error: "server", retry: status === 404 || status >= 500 };
+      return { error: "server", retry: true };
     }
     const cand = j && j.candidates && j.candidates[0];
     const text = cand && cand.content && (cand.content.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
@@ -268,6 +301,6 @@
     return true;
   }
 
-  const api = { GOAL, MODELS, dayKey, parseDay, addDays, num, restKcal, minGoal, parseProfile, suggest, clampGoal, factor, parseCount, stepCount, itemPoints, rough, pointsFor, budget, minBudget, parseBudget, parseExtra, extraLeft, parsePoints, KNOWN, totals, day, setGrams, setKcal, buildRequest, parseResponse, emptyState, restore, week, parseStepGoal, mergeSteps, weekSteps, setWeight };
+  const api = { GOAL, MODELS, dayKey, parseDay, addDays, num, restKcal, minGoal, parseProfile, suggest, clampGoal, factor, parseCount, stepCount, itemPoints, rough, pointsFor, budget, minBudget, parseBudget, parseExtra, extraLeft, parsePoints, KNOWN, totals, day, setGrams, setKcal, buildRequest, parseResponse, race, emptyState, restore, week, parseStepGoal, mergeSteps, weekSteps, setWeight };
   if (typeof module !== "undefined") module.exports = api; else root.Core = api;
 })(this);

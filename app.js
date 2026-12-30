@@ -206,22 +206,19 @@
   window.onGemini = (id, status, body) => { const f = waiting.get(id); waiting.delete(id); if (f) f([status, body]); };
   const ask = (model, json, photo) => new Promise(r => { const id = ++calls; waiting.set(id, r); N.gemini(id, model, json, photo || ""); });
 
-  async function estimate(photo, note) {
+  async function estimate(photo, note, onSlow) {
     const known = state.known.filter(k => k.name.trim());
     const json = C.buildRequest(!!photo, note, known);
-    let r, quota = false;
-    for (const m of C.MODELS) {
-      r = C.parseResponse(...await ask(m, json, photo), known);
-      if (r.error === "quota") quota = true;
-      if (!r.retry) return r;
-    }
-    return quota ? { error: "quota" } : r;
+    return C.race(async m => C.parseResponse(...await ask(m, json, photo), known), C.MODELS, { onSlow });
   }
 
   async function analyze() {
     const mine = ++token, d = draft;
     d.busy = true; d.error = null; renderSheet();
-    const r = await estimate(d.photo, d.note);
+    const r = await estimate(d.photo, d.note, () => {
+      const p = $("wait");
+      if (p && mine === token) p.textContent = "Google braucht gerade länger. Ich frage parallel ein zweites Modell.";
+    });
     if (mine !== token || draft !== d) return;
     d.busy = false;
     if (r.ok) {
@@ -240,6 +237,7 @@
     no_key: ["Kein Gemini-Schlüssel hinterlegt", "Richte ihn in den Einstellungen ein oder gib die Kalorien selbst ein."],
     bad_key: ["Google lehnt den Schlüssel ab", "Prüfe ihn in den Einstellungen."],
     quota: ["Kontingent aufgebraucht", "Google nimmt gerade keine weiteren Anfragen an. Versuch es später noch einmal oder gib die Kalorien selbst ein."],
+    timeout: ["Google antwortet gerade nicht", "Die Server sind überlastet, dein Internet ist in Ordnung. Versuch es gleich noch einmal oder gib die Werte selbst ein."],
     network: ["Keine Verbindung", "Prüfe dein Internet und versuch es noch einmal."],
     no_food: ["Kein Essen erkannt", "Beschreib unten, was es ist, oder mach ein neues Foto."],
     server: ["Die Schätzung hat nicht geklappt", "Versuch es noch einmal oder gib die Kalorien selbst ein."]
@@ -312,7 +310,7 @@
 
     const err = d.error && ERR[d.error];
     const parts = d.busy
-      ? [h("div", { class: "block", role: "status" }, h("h2", {}, "Schätze Kalorien …"), h("p", { class: "soft" }, "Das dauert meist ein paar Sekunden."))]
+      ? [h("div", { class: "block", role: "status" }, h("h2", {}, "Schätze Kalorien …"), h("p", { class: "soft", id: "wait" }, "Das dauert meist ein paar Sekunden."))]
       : [
         err && h("div", { class: "err", role: "alert" }, h("b", {}, err[0]), err[1],
           h("div", {}, d.error === "no_key" || d.error === "bad_key"
